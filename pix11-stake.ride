@@ -1,0 +1,239 @@
+{-# STDLIB_VERSION 6 #-}
+{-# CONTENT_TYPE DAPP #-}
+{-# SCRIPT_TYPE ACCOUNT #-}
+
+let MintAddress = Address(base58'3PRFXbKa4vH9tSMrPmqHFnAwYv9nck5HR7j')
+let TreasuryAddress = Address(base58'3P8VY9DEJgxd5Hpt5bhJTqrjBtxS7JYuPpW')
+let OracleAddresses = "3P9xX849YJXg7C87v82cDyDy5VhKiPJpHo8" # replace with server oracle
+
+func loadList(k: String) = {
+  let val = getString(k).valueOrElse("")
+  if val == "" then [] else val.split_51C(",")
+}
+
+func getPlayerPosition(playerId: String) = {
+  # TODO: store player position onchain
+  1
+}
+
+@Callable(i)
+func stakeToTeamINTERNAL(user: String, team: String, player: String) = {
+  strict callerCheck = if (i.caller == this) then true else throw("self invoke only, through stakeNFT function")
+
+  let currentSlots = loadList("user_"+user+"_team_"+team+"_slotsAvailable")
+  let playerPosition = getPlayerPosition(player)
+  let newSlots = [
+    if playerPosition == 0 then {
+      let new = currentSlots[0].parseIntValue() - 1
+      if new >= 0 then toString(new) else throw("this position in the team is fully packed")
+    } else currentSlots[0],
+
+    if playerPosition == 1 then {
+      let new = currentSlots[1].parseIntValue() - 1
+      if new >= 0 then toString(new) else throw("this position in the team is fully packed")
+    } else currentSlots[1],
+
+    if playerPosition == 2 then {
+      let new = currentSlots[2].parseIntValue() - 1
+      if new >= 0 then toString(new) else throw("this position in the team is fully packed")
+    } else currentSlots[2],
+
+    if playerPosition == 3 then {
+      let new = currentSlots[3].parseIntValue() - 1
+      if new >= 0 then toString(new) else throw("this position in the team is fully packed")
+    } else currentSlots[3]
+  ]
+
+
+  [
+    StringEntry("user_"+user+"_team_"+team+"_slotsAvailable", newSlots.makeString(",")),
+    IntegerEntry("user_"+user+"_team_"+team+"_freeSlotsNumbers", getIntegerValue("user_"+user+"_team_"+team+"_freeSlotsNumbers")-1),
+    StringEntry("user_"+user+"_team_"+team+"_players", makeString(loadList("user_"+user+"_team_"+team+"_players") :+ player, ",")),
+    StringEntry("player_"+player+"_team", team)
+  ]
+}
+
+@Callable(i)
+func unstakeFromTeamINTERNAL(user: String, team: String, player: String) = {
+  strict callerCheck = if (i.caller == this) then true else throw("self invoke only, through unstakeNFT function")
+
+  let currentSlots = loadList("user_"+user+"_team_"+team+"_slotsAvailable")
+  let playerPosition = getPlayerPosition(player)
+  let newSlots = [
+    if playerPosition == 0 then toString(currentSlots[0].parseIntValue()+1) else currentSlots[0],
+    if playerPosition == 1 then toString(currentSlots[1].parseIntValue()+1) else currentSlots[1],
+    if playerPosition == 2 then toString(currentSlots[2].parseIntValue()+1) else currentSlots[2],
+    if playerPosition == 3 then toString(currentSlots[3].parseIntValue()+1) else currentSlots[3]
+  ]
+
+  let oldPlayersList = loadList("user_"+user+"_team_"+team+"_players")
+
+  [
+    StringEntry("user_"+user+"_team_"+team+"_slotsAvailable", newSlots.makeString(",")),
+    IntegerEntry("user_"+user+"_team_"+team+"_freeSlotsNumbers", getIntegerValue("user_"+user+"_team_"+team+"_freeSlotsNumbers")+1),
+    StringEntry("user_"+user+"_team_"+team+"_players", makeString(oldPlayersList.removeByIndex(oldPlayersList.indexOf(player).value()), ",")),
+    DeleteEntry("player_"+player+"_team")
+  ]
+}
+
+@Callable(i)
+func stakeNFT(team: String) = {
+  let user = i.caller.toString()
+  let userStakeIds = loadList("address_"+user+"_stakeIds")
+  let userStakeScores = loadList("address_"+user+"_stakeScores")
+
+  strict playerIdStr = getString(MintAddress, "nft_"+i.payments[0].assetId.value().toBase58String()+"_player").valueOrErrorMessage("not valid nft attached")
+  let globalAddresses = loadList("global_addresses")
+  let newGlobalAddresses = (if globalAddresses.indexOf(user) != unit then globalAddresses else globalAddresses :+ user).makeString_11C(",")
+
+  strict stakeToTeamData = if (team != "") then invoke(this, "stakeToTeamINTERNAL", [user, team, playerIdStr], []) else unit
+
+  [
+    StringEntry("address_"+user+"_stakeIds", (userStakeIds :+ playerIdStr).makeString_11C(",")),
+    StringEntry("address_"+user+"_stakeScores", (userStakeScores :+ "0").makeString_11C(",")),
+    StringEntry("global_addresses", newGlobalAddresses),
+    StringEntry("player_"+playerIdStr+"_stakedBy", user)
+  ]
+}
+
+@Callable(i)
+func unstakeNFT(playerIdStr: String) = {
+  let user = i.caller.toString()
+  let userStakeIds = getString("address_"+user+"_stakeIds").valueOrErrorMessage("this user has no stake").split_51C(",")
+  let userStakeScores = getString("address_"+user+"_stakeScores").valueOrErrorMessage("this user has no stake").split_51C(",")
+
+  let nftNum = userStakeIds.indexOf(playerIdStr).valueOrErrorMessage("given player id is not staked by user")
+  let newUserStakeIds = userStakeIds.removeByIndex(nftNum).makeString_11C(",")
+  let newUserStakeScores = userStakeScores.removeByIndex(nftNum).makeString_11C(",")
+
+  strict nftIdStr = getString(MintAddress, "player_"+playerIdStr+"_nft").valueOrErrorMessage("not valid nft requested")
+  let globalAddresses = loadList("global_addresses")
+  let newGlobalAddresses = (if newUserStakeIds == "" then globalAddresses.removeByIndex(globalAddresses.indexOf(user).value()) else globalAddresses :+ user).makeString_11C(",")
+
+  let team = getString("player_"+playerIdStr+"_team")
+  strict unstakeFromTeamData = if (team != "") then invoke(this, "unstakeFromTeamINTERNAL", [user, team, playerIdStr], []) else unit
+
+  [
+    StringEntry("address_"+user+"_stakeIds", newUserStakeIds),
+    StringEntry("address_"+user+"_stakeScores", newUserStakeScores),
+    StringEntry("global_addresses", newGlobalAddresses),
+    DeleteEntry("player_"+playerIdStr+"_stakedBy"),
+    ScriptTransfer(i.caller, 1, nftIdStr.fromBase58String())
+  ]
+}
+
+@Callable(i)
+func payoutToUser(user: String, totalScore: Int, totalRewards: Int) = {
+  strict callerCheck = if (i.caller == this) then true else throw("self invoke only, through payoutToAll function")
+
+  let userStakeIds = getString("address_"+user+"_stakeIds").valueOrErrorMessage("this user has no stake").split_51C(",")
+  let userStakeScores = getString("address_"+user+"_stakeScores").valueOrErrorMessage("this user has no stake").split_51C(",")
+
+  func compoundPlayerScores(accum: Int, next: String) = { accum + next.parseIntValue() }
+  func compoundEmptyScoresStr(accum: List[String], next: String) = { accum :+ "0" }
+
+  let userScore = FOLD<1000>(userStakeScores, 0, compoundPlayerScores)
+  let emptyScores = (FOLD<1000>(userStakeScores, [], compoundEmptyScoresStr)).makeString(",")
+  let payoutAmount = fraction(userScore, totalRewards, totalScore)
+
+  ([
+    StringEntry("address_"+user+"_stakeScores", emptyScores),
+    ScriptTransfer(user.addressFromStringValue(), payoutAmount, unit)
+  ], payoutAmount)
+}
+
+@Callable(i)
+func payoutToAll() = {
+  # TODO: add limit how often can be invoked
+  # TODO: only treasury can invoke
+
+  strict pmtCheck = if i.payments[0].assetId == unit then true else throw("WAVES need to be attached")
+  let totalRewards = i.payments[0].amount
+  let totalScore = getInteger("global_currentScores").value()
+  let users = loadList("global_addresses")
+
+  func pToUser(accum: Int, next: String) = {
+    strict inv = invoke(this, "payoutToUser", [next, totalScore, totalRewards], []).exactAs[Int]
+    accum + inv
+  }
+
+  ([
+    IntegerEntry("global_currentScores", 0),
+    IntegerEntry("global_lastPayout", height)
+  ], FOLD<100>(users, 0, pToUser))
+}
+
+@Callable(i)
+func updateUserScore(user: String, userScores: List[String]) = {
+  strict callerCheck = if (i.caller == this) then true else throw("self invoke only, through updateAllScores function")
+
+  let prevUserScores = getStringValue("address_"+user+"_stakeScores").split_51C(",")
+  let playerIds = getStringValue("address_"+user+"_stakeIds").split_51C(",")
+
+  func updateNextScore(acc: (List[String], Int), next: String) = {
+    let num = playerIds.indexOf(next).value()
+    let playerIdStr = playerIds[num]
+    let team = getString("player_"+playerIdStr+"_team").valueOrElse("")
+    let teamMultiplier = if team == "" then 0 else if getIntegerValue("user_"+user+"_team_"+team+"_freeSlotsNumbers") == 0 then getIntegerValue("user_"+user+"_team_"+team+"_boost") else 0
+    let multipliedScore = fraction(userScores[num].parseIntValue(), 100 + teamMultiplier, 100)
+
+    let expScore = pow(multipliedScore, 2, 2, 0, 2, CEILING)
+    
+    (
+      acc._1 :+ toString(prevUserScores[num].parseIntValue() + expScore),
+      acc._2 + expScore
+    )
+  }
+  let (newScores, totalScoreAdded) = FOLD<100>(playerIds, ([], 0), updateNextScore)
+
+  ([
+    StringEntry("address_"+user+"_stakeScores", newScores.makeString_11C(","))
+  ], totalScoreAdded)
+}
+
+@Callable(i)
+func updateAllScores(usersLi: List[String], usersScores: List[String]) = {
+  strict oracleCheck = if OracleAddresses.indexOf(i.caller.toString()) == unit then throw("can only be called by oracle") else true
+
+  func updUser(accum: Int, next: String) = {
+    if next == "" then accum else {
+      strict inv = invoke(this, "updateUserScore", [next, usersScores[usersLi.indexOf(next).value()].split_4C(",")], [])
+      accum + inv.exactAs[Int]
+    }
+  }
+
+  let users = getStringValue("global_addresses").split_4C(",")
+  let totalScoreAdded = FOLD<100>(usersLi, 0, updUser)
+
+  [
+    IntegerEntry("global_currentScores", getInteger("global_currentScores").valueOrElse(0) + totalScoreAdded)
+  ]
+}
+
+@Callable(i)
+func registerTeam(type: Int) = {
+  let user = i.caller.toString()
+
+  strict price = if type == 5 then 0 else if type == 11 then 0 else throw("wrong team type attached")
+  strict pmtCheck1 = if i.payments[0].assetId == unit then true else throw("no WAVES payment for the team attached")
+  strict pmtCheck2 = if i.payments[0].amount >= price then true else throw("not enough payment for the team attached")
+
+  strict slots = if type == 5 then "1,1,2,1" else if type == 11 then "1,3,4,3" else throw("wrong team type attached")
+  strict boost = if type == 5 then 11 else if type == 11 then 22 else throw("wrong team type attached")
+
+  let teamId = i.transactionId.toBase58String().takeRight(8)
+
+  [
+    StringEntry("user_"+user+"_teams", (loadList("user_"+user+"_teams") :+ teamId).makeString(",")),
+    StringEntry("user_"+user+"_team_"+teamId+"_slotsInitial", slots),
+    StringEntry("user_"+user+"_team_"+teamId+"_slotsAvailable", slots),
+    IntegerEntry("user_"+user+"_team_"+teamId+"_freeSlotsNumbers", type),
+    StringEntry("user_"+user+"_team_"+teamId+"_players", ""),
+    IntegerEntry("user_"+user+"_team_"+teamId+"_boost", boost),
+
+    ScriptTransfer(i.caller, i.payments[0].amount-price, unit)
+  ]
+}
+
+@Verifier(tx)
+func verify() = sigVerify(tx.bodyBytes, tx.proofs[0], tx.senderPublicKey)
