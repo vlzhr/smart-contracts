@@ -22,7 +22,9 @@ func stakeToTeamINTERNAL(user: String, team: String, player: String) = {
 
   let currentSlots = loadList("user_"+user+"_team_"+team+"_slotsAvailable")
   let playerPosition = getPlayerPosition(player)
-  let newSlots = [
+  let newSlots = if getString("user_"+user+"_team_"+team+"_slotsInitial").value() == "1" then {
+    if currentSlots[0].parseIntValue() == 1 then ["0"] else throw("free agent slot is occupied")
+  } else [
     if playerPosition == 0 then {
       let new = currentSlots[0].parseIntValue() - 1
       if new >= 0 then toString(new) else throw("this position in the team is fully packed")
@@ -59,7 +61,7 @@ func unstakeFromTeamINTERNAL(user: String, team: String, player: String) = {
 
   let currentSlots = loadList("user_"+user+"_team_"+team+"_slotsAvailable")
   let playerPosition = getPlayerPosition(player)
-  let newSlots = [
+  let newSlots = if getString("user_"+user+"_team_"+team+"_slotsInitial").value() == "1" then ["1"] else [
     if playerPosition == 0 then toString(currentSlots[0].parseIntValue()+1) else currentSlots[0],
     if playerPosition == 1 then toString(currentSlots[1].parseIntValue()+1) else currentSlots[1],
     if playerPosition == 2 then toString(currentSlots[2].parseIntValue()+1) else currentSlots[2],
@@ -86,7 +88,7 @@ func stakeNFT(team: String) = {
   let globalAddresses = loadList("global_addresses")
   let newGlobalAddresses = (if globalAddresses.indexOf(user) != unit then globalAddresses else globalAddresses :+ user).makeString_11C(",")
 
-  strict stakeToTeamData = if (team != "") then invoke(this, "stakeToTeamINTERNAL", [user, team, playerIdStr], []) else unit
+  strict stakeToTeamData = invoke(this, "stakeToTeamINTERNAL", [user, team, playerIdStr], [])
 
   [
     StringEntry("address_"+user+"_stakeIds", (userStakeIds :+ playerIdStr).makeString_11C(",")),
@@ -110,8 +112,8 @@ func unstakeNFT(playerIdStr: String) = {
   let globalAddresses = loadList("global_addresses")
   let newGlobalAddresses = (if newUserStakeIds == "" then globalAddresses.removeByIndex(globalAddresses.indexOf(user).value()) else globalAddresses :+ user).makeString_11C(",")
 
-  let team = getString("player_"+playerIdStr+"_team")
-  strict unstakeFromTeamData = if (team != "") then invoke(this, "unstakeFromTeamINTERNAL", [user, team, playerIdStr], []) else unit
+  let team = getString("player_"+playerIdStr+"_team").valueOrErrorMessage("no team record found for this player")
+  strict unstakeFromTeamData = invoke(this, "unstakeFromTeamINTERNAL", [user, team, playerIdStr], [])
 
   [
     StringEntry("address_"+user+"_stakeIds", newUserStakeIds),
@@ -214,12 +216,12 @@ func updateAllScores(usersLi: List[String], usersScores: List[String]) = {
 func registerTeam(type: Int) = {
   let user = i.caller.toString()
 
-  strict price = if type == 5 then 0 else if type == 11 then 0 else throw("wrong team type attached")
+  strict price = if type == 1 then 0 else if type == 5 then 0 else if type == 11 then 0 else throw("wrong team type attached")
   strict pmtCheck1 = if i.payments[0].assetId == unit then true else throw("no WAVES payment for the team attached")
   strict pmtCheck2 = if i.payments[0].amount >= price then true else throw("not enough payment for the team attached")
 
-  strict slots = if type == 5 then "1,1,2,1" else if type == 11 then "1,3,4,3" else throw("wrong team type attached")
-  strict boost = if type == 5 then 11 else if type == 11 then 22 else throw("wrong team type attached")
+  strict slots = if type == 1 then "1" else if type == 5 then "1,1,2,1" else if type == 11 then "1,3,4,3" else throw("wrong team type attached")
+  strict boost = if type == 1 then 0 else if type == 5 then 11 else if type == 11 then 22 else throw("wrong team type attached")
 
   let teamId = i.transactionId.toBase58String().takeRight(8)
 
@@ -237,3 +239,4 @@ func registerTeam(type: Int) = {
 
 @Verifier(tx)
 func verify() = sigVerify(tx.bodyBytes, tx.proofs[0], tx.senderPublicKey)
+        
