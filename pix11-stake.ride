@@ -4,7 +4,7 @@
 
 let MintAddress = Address(base58'3PRFXbKa4vH9tSMrPmqHFnAwYv9nck5HR7j')
 let TreasuryAddress = Address(base58'3P8VY9DEJgxd5Hpt5bhJTqrjBtxS7JYuPpW')
-let OracleAddresses = "3P9xX849YJXg7C87v82cDyDy5VhKiPJpHo8" # replace with server oracle
+let OracleAddresses = "3P9xX849YJXg7C87v82cDyDy5VhKiPJpHo8,3P3Yzn5Cw8VgcpyN5aPrC1YG5in9f6nSP8B" # replace with server oracle
 
 func loadList(k: String) = {
   let val = getString(k).valueOrElse("")
@@ -110,7 +110,7 @@ func unstakeNFT(playerIdStr: String) = {
 
   strict nftIdStr = getString(MintAddress, "player_"+playerIdStr+"_nft").valueOrErrorMessage("not valid nft requested")
   let globalAddresses = loadList("global_addresses")
-  let newGlobalAddresses = (if newUserStakeIds == "" then globalAddresses.removeByIndex(globalAddresses.indexOf(user).value()) else globalAddresses :+ user).makeString_11C(",")
+  let newGlobalAddresses = (if newUserStakeIds == "" then globalAddresses.removeByIndex(globalAddresses.indexOf(user).value()) else globalAddresses).makeString_11C(",")
 
   let team = getString("player_"+playerIdStr+"_team").valueOrErrorMessage("no team record found for this player")
   strict unstakeFromTeamData = invoke(this, "unstakeFromTeamINTERNAL", [user, team, playerIdStr], [])
